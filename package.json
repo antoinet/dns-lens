@@ -1,0 +1,8 @@
+{
+  "name": "dns-lens",
+  "version": "1.0.0",
+  "description": "DNS resolver transparency tool — Swisscom vs Quad9",
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DNS Lens — Swiss Resolver Check</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0a0a0f;
+      --surface: #111118;
+      --border: #1e1e2e;
+      --border-bright: #2e2e44;
+      --text: #e8e8f0;
+      --muted: #6b6b88;
+      --accent-ch: #ff0000;
+      --accent-blue: #4488ff;
+      --accent-green: #00cc88;
+      --accent-warn: #ffaa00;
+      --accent-red: #ff4444;
+      --mono: 'IBM Plex Mono', monospace;
+      --sans: 'Space Grotesk', sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 0 1rem 4rem;
+    }
+
+    /* grid overlay */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(68,136,255,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(68,136,255,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    header {
+      width: 100%;
+      max-width: 820px;
+      padding: 3rem 0 2.5rem;
+      position: relative;
+      z-index: 1;
+    }
+
+    .flag-bar {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 1.5rem;
+    }
+
+    .flag-bar span {
+      display: block;
+      height: 4px;
+      border-radius: 2px;
+    }
+    .flag-bar .f-red { width: 32px; background: #ff0000; }
+    .flag-bar .f-white { width: 32px; background: #ffffff; }
+
+    h1 {
+      font-size: clamp(2rem, 5vw, 3.2rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1;
+      margin-bottom: 0.5rem;
+    }
+
+    h1 em {
+      font-style: normal;
+      color: var(--accent-blue);
+    }
+
+    .subtitle {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--muted);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .search-zone {
+      width: 100%;
+      max-width: 820px;
+      position: relative;
+      z-index: 1;
+      margin-bottom: 2.5rem;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 0;
+      border: 1px solid var(--border-bright);
+      border-radius: 6px;
+      overflow: hidden;
+      background: var(--surface);
+      transition: border-color 0.2s;
+    }
+
+    .input-row:focus-within {
+      border-color: var(--accent-blue);
+      box-shadow: 0 0 0 3px rgba(68,136,255,0.12);
+    }
+
+    .input-prefix {
+      font-family: var(--mono);
+      font-size: 0.9rem;
+      color: var(--muted);
+      padding: 0 0 0 1.1rem;
+      display: flex;
+      align-items: center;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    #domain-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 1rem;
+      padding: 0.9rem 0.5rem 0.9rem 0.3rem;
+      min-width: 0;
+    }
+
+    #domain-input::placeholder { color: var(--muted); }
+
+    #submit-btn {
+      background: var(--accent-blue);
+      color: #fff;
+      border: none;
+      padding: 0 1.6rem;
+      font-family: var(--sans);
+      font-size: 0.88rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      transition: background 0.15s, opacity 0.15s;
+      white-space: nowrap;
+    }
+
+    #submit-btn:hover { background: #5599ff; }
+    #submit-btn:active { opacity: 0.85; }
+    #submit-btn:disabled { background: var(--border-bright); cursor: not-allowed; }
+
+    .examples {
+      margin-top: 0.7rem;
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .examples span {
+      font-size: 0.75rem;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    .example-btn {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      background: transparent;
+      border: 1px solid var(--border-bright);
+      color: var(--muted);
+      padding: 0.2rem 0.6rem;
+      border-radius: 3px;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    .example-btn:hover { color: var(--accent-blue); border-color: var(--accent-blue); }
+
+    /* results */
+    #results {
+      width: 100%;
+      max-width: 820px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .spinner {
+      display: flex;
+      align-items: center;
+      gap: 0.8rem;
+      padding: 2rem 0;
+      font-family: var(--mono);
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .spinner-ring {
+      width: 20px; height: 20px;
+      border: 2px solid var(--border-bright);
+      border-top-color: var(--accent-blue);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .result-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+
+    @media (max-width: 600px) {
+      .result-grid { grid-template-columns: 1fr; }
+    }
+
+    .resolver-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      animation: fadeUp 0.3s ease both;
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .resolver-card:nth-child(2) { animation-delay: 0.08s; }
+
+    .card-header {
+      padding: 0.9rem 1.1rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .resolver-name {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .resolver-ip {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--muted);
+      opacity: 0.6;
+    }
+
+    .card-body { padding: 1.1rem; }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 0.25rem 0.6rem;
+      border-radius: 3px;
+      margin-bottom: 0.9rem;
+    }
+
+    .status-ok { background: rgba(0,204,136,0.12); color: var(--accent-green); }
+    .status-blocked { background: rgba(255,68,68,0.12); color: var(--accent-red); }
+    .status-error { background: rgba(255,170,0,0.1); color: var(--accent-warn); }
+
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+    .ip-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+
+    .ip-item {
+      font-family: var(--mono);
+      font-size: 0.9rem;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .ip-item.ip-blocked { color: var(--accent-red); }
+    .ip-item .ip-arrow { color: var(--muted); font-size: 0.7rem; }
+
+    .block-reason {
+      margin-top: 0.8rem;
+      padding: 0.7rem 0.9rem;
+      background: rgba(255,68,68,0.07);
+      border: 1px solid rgba(255,68,68,0.2);
+      border-radius: 5px;
+      font-size: 0.8rem;
+      color: var(--accent-red);
+      display: flex;
+      align-items: flex-start;
+      gap: 0.5rem;
+    }
+
+    .block-icon { flex-shrink: 0; margin-top: 1px; }
+
+    .cname-chain {
+      margin-bottom: 0.6rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+    }
+
+    .cname-label {
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 0.3rem;
+    }
+
+    .cname-item {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .cname-item::before { content: '↳'; color: var(--border-bright); }
+
+    .error-code {
+      font-family: var(--mono);
+      font-size: 1rem;
+      color: var(--accent-warn);
+      margin-bottom: 0.3rem;
+    }
+
+    .error-msg {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .section-label {
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 0.4rem;
+    }
+
+    .domain-heading {
+      font-family: var(--mono);
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-bottom: 1.2rem;
+      padding-bottom: 0.8rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .domain-heading strong { color: var(--text); font-size: 1.05rem; }
+
+    .error-alert {
+      background: rgba(255,170,0,0.08);
+      border: 1px solid rgba(255,170,0,0.2);
+      border-radius: 6px;
+      padding: 1rem 1.2rem;
+      font-family: var(--mono);
+      font-size: 0.85rem;
+      color: var(--accent-warn);
+    }
+
+    footer {
+      margin-top: 4rem;
+      width: 100%;
+      max-width: 820px;
+      position: relative;
+      z-index: 1;
+      border-top: 1px solid var(--border);
+      padding-top: 1.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: gap;
+      gap: 0.5rem;
+    }
+
+    footer p {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--muted);
+    }
+
+    .resolver-pills {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .pill {
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      padding: 0.2rem 0.5rem;
+      border-radius: 2px;
+      border: 1px solid var(--border-bright);
+      color: var(--muted);
+    }
+
+    /* FAQ */
+    .faq-section {
+      width: 100%;
+      max-width: 820px;
+      position: relative;
+      z-index: 1;
+      margin-top: 4rem;
+    }
+
+    .faq-heading {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 1.2rem;
+      padding-bottom: 0.8rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .faq-item {
+      border-bottom: 1px solid var(--border);
+    }
+
+    .faq-question {
+      width: 100%;
+      background: none;
+      border: none;
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 0.95rem;
+      font-weight: 500;
+      text-align: left;
+      padding: 1.1rem 0;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      transition: color 0.15s;
+    }
+
+    .faq-question:hover { color: var(--accent-blue); }
+
+    .faq-chevron {
+      flex-shrink: 0;
+      font-size: 0.75rem;
+      color: var(--muted);
+      transition: transform 0.25s ease;
+    }
+
+    .faq-item.open .faq-chevron { transform: rotate(180deg); }
+
+    .faq-answer {
+      display: none;
+      padding: 0 0 1.2rem;
+      color: var(--muted);
+      font-size: 0.88rem;
+      line-height: 1.7;
+    }
+
+    .faq-item.open .faq-answer { display: block; }
+
+    .faq-answer p + p { margin-top: 0.7rem; }
+
+    .faq-answer a {
+      color: var(--accent-blue);
+      text-decoration: none;
+    }
+    .faq-answer a:hover { text-decoration: underline; }
+
+    .faq-answer code,
+    .faq-code-block {
+      font-family: var(--mono);
+      font-size: 0.82rem;
+    }
+
+    .faq-code-block {
+      background: var(--surface);
+      border: 1px solid var(--border-bright);
+      border-radius: 5px;
+      padding: 0.9rem 1.1rem;
+      margin: 0.8rem 0;
+      display: block;
+      white-space: pre;
+      overflow-x: auto;
+      color: var(--text);
+      line-height: 1.6;
+    }
+
+    .faq-code-block .cm { color: var(--muted); }
+    .faq-code-block .kw { color: var(--accent-blue); }
+    .faq-code-block .ip { color: var(--accent-green); }
+
+    .faq-answer code {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 0.1em 0.35em;
+      color: var(--accent-green);
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="flag-bar">
+    <span class="f-red"></span>
+    <span class="f-white"></span>
+    <span class="f-red"></span>
+  </div>
+  <h1>DNS <em>Lens</em></h1>
+  <p class="subtitle">Swiss Resolver Transparency Tool &nbsp;·&nbsp; Residential ISPs vs Quad9</p>
+</header>
+
+<div class="search-zone">
+  <div class="input-row">
+    <span class="input-prefix">nslookup&nbsp;</span>
+    <input
+      id="domain-input"
+      type="text"
+      placeholder="example.com"
+      autocomplete="off"
+      autocorrect="off"
+      autocapitalize="off"
+      spellcheck="false"
+    />
+    <button id="submit-btn">Resolve →</button>
+  </div>
+  <div class="examples">
+    <span>try:</span>
+    <button class="example-btn" data-domain="duckduckgo.com">duckduckgo.com</button>
+    <button class="example-btn" data-domain="1bet.com">1bet.com</button>
+    <button class="example-btn" data-domain="grondementsdesterres.org">grondementsdesterres.org</button>
+    <button class="example-btn" data-domain="notexist-xyz-123.com">notexist-xyz-123.com</button>
+  </div>
+</div>
+
+<div id="results"></div>
+
+<section class="faq-section">
+  <div class="faq-heading">Frequently Asked Questions</div>
+
+  <div class="faq-item">
+    <button class="faq-question">
+      Why am I seeing different results from the two resolvers — does this mean my ISP is blocking the domain?
+      <span class="faq-chevron">▼</span>
+    </button>
+    <div class="faq-answer">
+      <p>Not necessarily. Many large websites use <strong style="color:var(--text)">GeoDNS</strong>: they return different IP addresses depending on where the DNS query originates, directing users to the nearest server for better performance. Because your ISP's resolver is located in Switzerland and Quad9 operates a global anycast network, the two resolvers may appear to be in different locations from the perspective of the authoritative name server, and can therefore receive different A records for the very same domain.</p>
+    </div>
+  </div>
+
+  <div class="faq-item">
+    <button class="faq-question">
+      Can I run these queries myself from the command line?
+      <span class="faq-chevron">▼</span>
+    </button>
+    <div class="faq-answer">
+      <p>Yes. Both <code>nslookup</code> and <code>dig</code> let you specify which resolver to use. Here are examples for querying the Swisscom resolver and Quad9 directly:</p>
+      <span class="faq-code-block"><span class="cm"># Using nslookup — specify resolver after the domain</span>
+<span class="kw">nslookup</span> example.com <span class="ip">195.186.1.1</span>       <span class="cm"># Swisscom (dns1.bluewin.ch)</span>
+<span class="kw">nslookup</span> example.com <span class="ip">9.9.9.9</span>           <span class="cm"># Quad9</span>
+
+<span class="cm"># Using dig — use the @ prefix for the resolver</span>
+<span class="kw">dig</span> example.com @<span class="ip">195.186.1.1</span>            <span class="cm"># Swisscom</span>
+<span class="kw">dig</span> example.com @<span class="ip">9.9.9.9</span>               <span class="cm"># Quad9</span>
+
+<span class="cm"># Query only A records and get a compact answer</span>
+<span class="kw">dig</span> A example.com @<span class="ip">195.186.1.1</span> +short</span>
+      <p><code>dig</code> is available on macOS and Linux by default. On Windows, you can use <code>nslookup</code> (built-in) or install dig via <a href="https://chocolatey.org/packages/bind-toolsonly" target="_blank" rel="noopener">BIND tools</a> or WSL.</p>
+    </div>
+  </div>
+
+  <div class="faq-item">
+    <button class="faq-question">
+      Why is my ISP blocking domains in the first place?
+      <span class="faq-chevron">▼</span>
+    </button>
+    <div class="faq-answer">
+      <p>Here are a few distinct reasons:</p>
+      <p><strong style="color:var(--text)">Online gambling</strong> is the most widely discussed case. The revised Federal Act on Gambling (<em>Bundesgesetz über Geldspiele</em>), which introduced mandatory blocking of unlicensed gambling sites, was put to a popular referendum in 2018 and approved by 72.9% of Swiss voters. Swiss ISPs are therefore legally required to redirect DNS queries for blacklisted domains to a block page.</p>
+      <p><strong style="color:var(--text)">Blocks ordered by state attorneys</strong> have been imposed by Swiss cantonal prosecution authorities (Staatsanwaltschaften) and cover another range of content beyond gambling. Their legal basis is currently being contested by Swiss ISP Init7.</p>
+      <p><strong style="color:var(--text)">Malware and phishing protection</strong> is voluntary: ISPs like Swisscom choose to block known malicious domains as a service to their customers, similar to what Quad9 does by default.</p>
+    </div>
+  </div>
+
+  <div class="faq-item">
+    <button class="faq-question">
+      I expected a domain to be blocked, but I can still access it — why?
+      <span class="faq-chevron">▼</span>
+    </button>
+    <div class="faq-answer">
+      <p>DNS-based blocking only works if your device is actually using your ISP's resolver. If your DNS traffic is going elsewhere, the block is bypassed entirely. Common reasons this happens:</p>
+      <p><strong style="color:var(--text)">Alternative DNS resolvers</strong> — If your router, browser, or operating system is configured to use a third-party resolver like Quad9 (<code>9.9.9.9</code>), Google (<code>8.8.8.8</code>), or Cloudflare (<code>1.1.1.1</code>), your ISP's blocklist is never consulted.</p>
+      <p><strong style="color:var(--text)">VPN</strong> — VPN services typically route your DNS queries through their own infrastructure, outside your ISP's network.</p>
+      <p><strong style="color:var(--text)">iCloud Private Relay</strong> — Apple's privacy feature routes DNS and web traffic through Apple's proxy servers, bypassing ISP-level resolution entirely.</p>
+      <p><strong style="color:var(--text)">DNS-over-HTTPS (DoH) or DNS-over-TLS (DoT)</strong> — Modern browsers and operating systems increasingly support encrypted DNS, which may route queries to a resolver of the vendor's choosing rather than your ISP's.</p>
+    </div>
+  </div>
+
+  <div class="faq-item">
+    <button class="faq-question">
+      DNS blocking seems trivially easy to bypass — is it actually effective?
+      <span class="faq-chevron">▼</span>
+    </button>
+    <div class="faq-answer">
+      <p>During the public consultation on the Federal Act on Gambling, a number of stakeholders — including civil liberties organisations and technical experts — argued that DNS blocking is both insufficient and disproportionate:</p>
+      <p><strong style="color:var(--text)">Easy to circumvent</strong> — As described above, simply changing your DNS resolver is enough to bypass the block. Technically literate users face no meaningful barrier.</p>
+      <p><strong style="color:var(--text)">Risk of overblocking</strong> — DNS blocking is a blunt instrument. When a blocked domain shares infrastructure with legitimate services (e.g. through shared hosting or CDNs), the block can inadvertently affect unrelated content — so-called <em>collateral damage</em>. IP-based blocking, sometimes proposed as a stronger alternative, makes this problem significantly worse.</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <p>Queries run server-side · No logs stored</p>
+  <div class="resolver-pills">
+    <span class="pill">dns1.bluewin.ch</span>
+    <span class="pill">9.9.9.9 (Quad9)</span>
+  </div>
+</footer>
+
+<script>
+  const input = document.getElementById('domain-input');
+  const btn = document.getElementById('submit-btn');
+  const results = document.getElementById('results');
+
+  document.querySelectorAll('.example-btn').forEach(b => {
+    b.addEventListener('click', () => {
+      input.value = b.dataset.domain;
+      doResolve();
+    });
+  });
+
+  btn.addEventListener('click', doResolve);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') doResolve(); });
+
+  async function doResolve() {
+    const domain = input.value.trim().toLowerCase();
+    if (!domain) { input.focus(); return; }
+
+    btn.disabled = true;
+    results.innerHTML = `
+      <div class="spinner">
+        <div class="spinner-ring"></div>
+        Querying resolvers for <strong style="color:var(--text);font-family:var(--mono)">${escHtml(domain)}</strong>…
+      </div>`;
+
+    try {
+      const res = await fetch(`/api/resolve?domain=${encodeURIComponent(domain)}`);
+      const data = await res.json();
+
+      if (!res.ok || data.error) {
+        results.innerHTML = `<div class="error-alert">⚠ ${escHtml(data.error || 'Request failed')}</div>`;
+        return;
+      }
+
+      renderResults(data);
+    } catch (err) {
+      results.innerHTML = `<div class="error-alert">⚠ Network error: ${escHtml(err.message)}</div>`;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function renderResults(data) {
+    const { domain, swisscom, quad9 } = data;
+
+    results.innerHTML = `
+      <div class="domain-heading">Results for <strong>${escHtml(domain)}</strong></div>
+      <div class="result-grid">
+        ${renderCard('Swisscom', 'dns1.bluewin.ch', swisscom, true)}
+        ${renderCard('Quad9', '9.9.9.9', quad9, false)}
+      </div>`;
+  }
+
+  function renderCard(name, ip, result, isSwisscom) {
+    let statusHtml, bodyHtml = '';
+
+    if (result.status === 'ok') {
+      const blocked = isSwisscom && result.blocked;
+      statusHtml = blocked
+        ? `<span class="status-badge status-blocked"><span class="dot"></span>Blocked</span>`
+        : `<span class="status-badge status-ok"><span class="dot"></span>Resolved</span>`;
+
+      // CNAME chain
+      if (result.chain && result.chain.length > 0) {
+        const chainItems = result.chain.map(c =>
+          `<div class="cname-item">${escHtml(c)}</div>`
+        ).join('');
+        bodyHtml += `
+          <div class="cname-chain">
+            <div class="cname-label">CNAME Chain</div>
+            ${chainItems}
+          </div>`;
+      }
+
+      // A records
+      bodyHtml += `<div class="section-label">A Records</div>`;
+      bodyHtml += `<ul class="ip-list">`;
+      result.addresses.forEach(addr => {
+        const isBlockIp = isSwisscom && result.blockReasons && result.blockReasons.some(r => r.ip === addr);
+        bodyHtml += `<li class="ip-item ${isBlockIp ? 'ip-blocked' : ''}">${escHtml(addr)}</li>`;
+      });
+      bodyHtml += `</ul>`;
+
+      // Block reasons
+      if (blocked && result.blockReasons && result.blockReasons.length > 0) {
+        result.blockReasons.forEach(r => {
+          bodyHtml += `
+            <div class="block-reason">
+              <span class="block-icon">⛔</span>
+              <span>${escHtml(r.reason)}</span>
+            </div>`;
+        });
+      }
+    } else {
+      statusHtml = `<span class="status-badge status-error"><span class="dot"></span>${escHtml(result.code || 'ERROR')}</span>`;
+      bodyHtml = `
+        <div class="error-code">${escHtml(result.code || 'ERROR')}</div>
+        <div class="error-msg">${escHtml(result.message || 'Resolution failed')}</div>`;
+    }
+
+    return `
+      <div class="resolver-card">
+        <div class="card-header">
+          <span class="resolver-name">${name}</span>
+          <span class="resolver-ip">${ip}</span>
+        </div>
+        <div class="card-body">
+          ${statusHtml}
+          ${bodyHtml}
+        </div>
+      </div>`;
+  }
+
+  function escHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // FAQ accordion
+  document.querySelectorAll('.faq-question').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const item = btn.closest('.faq-item');
+      const isOpen = item.classList.contains('open');
+      document.querySelectorAll('.faq-item.open').forEach(el => el.classList.remove('open'));
+      if (!isOpen) item.classList.add('open');
+    });
+  });
+</script>
+</body>
+</html>
